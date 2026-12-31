@@ -138,7 +138,7 @@
     if (!d.attendance || typeof d.attendance !== 'object' || Array.isArray(d.attendance)) return 'The backup has no attendance records.';
     const ids = new Set();
     for (const e of d.employees) {
-      if (!e || typeof e.id !== 'string' || !e.id || typeof e.name !== 'string' || typeof e.code !== 'string') {
+      if (!e || typeof e.id !== 'string' || !e.id || typeof e.name !== 'string') {
         return 'The backup contains an invalid employee.';
       }
       if (e.mobile != null && typeof e.mobile !== 'string') return 'The backup contains an invalid mobile number.';
@@ -189,7 +189,7 @@
     return {
       version: 3,
       employees: d.employees.map((e) => ({
-        id: e.id, name: e.name.trim(), code: e.code.trim(), mobile: (e.mobile || '').trim(), salaries: normSalaries(e),
+        id: e.id, name: e.name.trim(), mobile: (e.mobile || '').trim(), salaries: normSalaries(e),
       })),
       attendance: Object.fromEntries(
         Object.entries(d.attendance).map(([id, days]) => [
@@ -559,7 +559,7 @@
       const t = monthTotals(e.id, month);
       for (const k in grand) grand[k] += t[k];
       return `<tr data-emp="${esc(e.id)}" tabindex="0" aria-label="Open ${esc(e.name)}">
-        <td data-label="Name"><div class="name">${esc(e.name)}</div><div class="code">ID: ${esc(e.code)}</div></td>
+        <td data-label="Name"><div class="name">${esc(e.name)}</div></td>
         <td data-label="Present">${t.present}</td>
         <td data-label="Absent">${t.absent}</td>
         <td data-label="Half Day">${t.half}</td>
@@ -687,7 +687,7 @@
   function markRow(e, date) {
     const cur = getEntry(e.id, date);
     return `<div class="mark-row ${cur ? 'marked' : 'unmarked'}" data-emp="${esc(e.id)}">
-      <div class="who"><div class="name">${esc(e.name)}</div><div class="code">ID: ${esc(e.code)}</div></div>
+      <div class="who"><div class="name">${esc(e.name)}</div></div>
       <div class="ot-box">
         <label for="ot-${esc(e.id)}">OT hrs</label>
         <input class="input ot-input" id="ot-${esc(e.id)}" type="number" inputmode="decimal" min="0" max="24" step="0.5"
@@ -786,7 +786,7 @@
             <div class="avatar" aria-hidden="true">${esc(e.name.charAt(0).toUpperCase())}</div>
             <div class="info">
               <div class="name">${esc(e.name)}</div>
-              <div class="meta">ID: ${esc(e.code)}${e.mobile ? ` · ${esc(e.mobile)}` : ''}</div>
+              ${e.mobile ? `<div class="meta">${esc(e.mobile)}</div>` : ''}
             </div>
             <a class="btn btn-sm" href="#/employee/${esc(e.id)}">Attendance</a>
             <button class="btn btn-sm" data-act="edit">Edit</button>
@@ -812,12 +812,10 @@
     const basisSel = sal.basis === 'month' ? 'month' : [30, 26].includes(sal.basis) ? String(sal.basis) : 'custom';
     const card = openModal(`
       <h2 id="modal-title">${emp ? 'Edit Employee' : 'Add Employee'}</h2>
-      <p class="sub">${emp ? 'Update the details and tap Save.' : 'Name and Employee ID are required.'}</p>
+      <p class="sub">${emp ? 'Update the details and tap Save.' : 'Only the name is required.'}</p>
       <form id="emp-form" novalidate>
         <label class="field"><span>Employee Name</span>
           <input class="input" name="name" maxlength="80" autocomplete="off" value="${esc(emp ? emp.name : '')}" autofocus></label>
-        <label class="field"><span>Employee ID</span>
-          <input class="input" name="code" maxlength="30" autocomplete="off" value="${esc(emp ? emp.code : '')}"></label>
         <label class="field"><span>Mobile Number <span class="muted">(optional)</span></span>
           <input class="input" name="mobile" type="tel" inputmode="tel" maxlength="20" autocomplete="off" value="${esc(emp ? emp.mobile : '')}"></label>
 
@@ -885,15 +883,10 @@
     f.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const name = f.name.value.trim().replace(/\s+/g, ' ');
-      const code = f.code.value.trim();
       const mobile = f.mobile.value.trim();
       const err = $('#form-error', card);
       const fail = (msg, field) => { err.textContent = msg; err.hidden = false; f[field].focus(); };
       if (!name) return fail('Please enter the employee name.', 'name');
-      if (!code) return fail('Please enter the employee ID.', 'code');
-      if (data.employees.some((x) => x.code.toLowerCase() === code.toLowerCase() && (!emp || x.id !== emp.id))) {
-        return fail('Another employee already has this Employee ID.', 'code');
-      }
       if (mobile && !/^\+?[0-9][0-9 -]{5,18}$/.test(mobile)) return fail('Mobile number should contain only digits.', 'mobile');
 
       const amountOk = (v) => v === null || (Number.isFinite(v) && v >= 0 && v <= MAX_AMOUNT);
@@ -917,14 +910,14 @@
       if (emp) {
         const live = findEmployee(emp.id); // may have changed in another tab
         if (!live) return fail('This employee was deleted in another tab.', 'name');
-        Object.assign(live, { name, code, mobile });
+        Object.assign(live, { name, mobile });
         if (!sameSalary(sal, salary)) {
           const from = salarySetBefore ? f.applyFrom.value : '';
           applySalary(live, from, salary);
           message = from ? `Salary updated from ${monthName(from)} onwards` : 'Salary updated for all months';
         }
       } else {
-        data.employees.push({ id: newId(), name, code, mobile, salaries: [{ from: '', ...salary }] });
+        data.employees.push({ id: newId(), name, mobile, salaries: [{ from: '', ...salary }] });
       }
       if (save()) {
         closeModal(true);
@@ -980,7 +973,7 @@
         <div>
           <a href="#/employees" class="small">← All employees</a>
           <h1 style="margin-top:4px">${esc(emp.name)}</h1>
-          <div class="sub">ID: ${esc(emp.code)}${emp.mobile ? ` · ${esc(emp.mobile)}` : ''}</div>
+          ${emp.mobile ? `<div class="sub">${esc(emp.mobile)}</div>` : ''}
         </div>
         <button class="btn" data-act="edit">Edit Employee</button>
       </div>
@@ -1324,7 +1317,7 @@
       g.monthly += monthly;
       for (const k of money_.slice(1)) g[k] += c[k];
       return `<tr data-emp="${esc(e.id)}" tabindex="0" aria-label="Open salary of ${esc(e.name)}">
-        <td data-label="Name"><div class="name">${esc(e.name)}</div><div class="code">ID: ${esc(e.code)}</div></td>
+        <td data-label="Name"><div class="name">${esc(e.name)}</div></td>
         <td data-label="Monthly Salary">${monthly > 0 ? money(monthly) : '<span class="muted">Not set</span>'}</td>
         <td data-label="Present">${c.t.present}</td>
         <td data-label="Absent">${c.t.absent}</td>

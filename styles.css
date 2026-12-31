@@ -157,7 +157,6 @@ table.summary { width: 100%; border-collapse: collapse; }
 .summary tbody tr:hover { background: #f8fbff; }
 .summary tfoot td { font-weight: 800; background: var(--blue-light); color: var(--blue-dark); border-bottom: 0; }
 .summary .name { font-weight: 600; }
-.summary .code { color: var(--muted); font-size: .8rem; }
 .summary .pay { font-weight: 800; color: var(--blue); }
 
 @media (max-width: 760px) {
@@ -185,7 +184,6 @@ table.summary { width: 100%; border-collapse: collapse; }
 .mark-row.unmarked { border-left: 4px solid #cbd5e1; }
 .mark-row.marked { border-left: 4px solid var(--blue); }
 .mark-row .who .name { font-weight: 700; }
-.mark-row .who .code { color: var(--muted); font-size: .85rem; }
 .status-group { display: flex; gap: 6px; flex-wrap: wrap; }
 .status-btn {
   min-width: 52px; min-height: 48px; padding: 6px 10px; border-radius: 10px; cursor: pointer;
