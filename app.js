@@ -484,6 +484,8 @@
     markDate: today(),
     empMonth: keptMonths()[0],
     salMonth: keptMonths()[0],
+    dlMonth: keptMonths()[0], // download record: month and employee ('' = all)
+    dlEmp: '',
   };
 
   function parseRoute() {
@@ -508,6 +510,8 @@
     if (!months.includes(state.dashMonth)) state.dashMonth = months[0];
     if (!months.includes(state.empMonth)) state.empMonth = months[0];
     if (!months.includes(state.salMonth)) state.salMonth = months[0];
+    if (!months.includes(state.dlMonth)) state.dlMonth = months[0];
+    if (!findEmployee(state.dlEmp)) state.dlEmp = '';
     // A new day started while the app was open: Mark Attendance moves to the new day.
     if (state.lastToday !== today()) {
       if (state.lastToday) state.markDate = today();
@@ -975,7 +979,10 @@
           <h1 style="margin-top:4px">${esc(emp.name)}</h1>
           ${emp.mobile ? `<div class="sub">${esc(emp.mobile)}</div>` : ''}
         </div>
-        <button class="btn" data-act="edit">Edit Employee</button>
+        <div class="head-actions">
+          <button class="btn" data-act="record">Download Record</button>
+          <button class="btn" data-act="edit">Edit Employee</button>
+        </div>
       </div>
       <div class="tabs" role="tablist">
         <a role="tab" class="tab ${tab === 'attendance' ? 'active' : ''}" aria-selected="${tab === 'attendance'}" href="#/employee/${esc(emp.id)}">Attendance</a>
@@ -1013,6 +1020,11 @@
     `;
 
     app.querySelector('[data-act="edit"]').addEventListener('click', () => employeeForm(emp, month));
+    app.querySelector('[data-act="record"]').addEventListener('click', () => {
+      state.dlEmp = emp.id;
+      state.dlMonth = month;
+      location.hash = '#/backup';
+    });
     app.querySelectorAll('[data-month]').forEach((b) =>
       b.addEventListener('click', () => { state.empMonth = b.dataset.month; render(); }));
     app.querySelectorAll('.cal-day[data-date]').forEach((b) =>
@@ -1398,14 +1410,33 @@
     app.innerHTML = `
       <div class="page-head">
         <div>
-          <h1>Backup</h1>
+          <h1>Download &amp; Backup</h1>
           <div class="sub">${data.employees.length} employees · ${entries} attendance entries · ${data.payments.length} payments/advances · ${data.adjustments.length} additional payments/deductions saved in this browser</div>
         </div>
       </div>
+      ${data.employees.length === 0 ? '' : `<div class="card">
+        <h2>Download record</h2>
+        <p class="muted">Choose an employee and a month. The file shows the attendance, salary and payments, ready to send.</p>
+        <div class="dl-fields">
+          <label class="field"><span>Employee</span>
+            <select class="input" id="dl-emp">
+              <option value="">All employees</option>
+              ${sortedEmployees().map((e) => `<option value="${esc(e.id)}" ${e.id === state.dlEmp ? 'selected' : ''}>${esc(e.name)}${e.mobile ? ` · ${esc(e.mobile)}` : ''}</option>`).join('')}
+            </select></label>
+          <label class="field"><span>Month</span>
+            <select class="input" id="dl-month">
+              ${keptMonths().map((m) => `<option value="${m}" ${m === state.dlMonth ? 'selected' : ''}>${esc(monthName(m))}</option>`).join('')}
+            </select></label>
+        </div>
+        <div class="dl-actions">
+          <button class="btn btn-primary" data-act="photo" ${state.dlEmp ? '' : 'hidden'}>Download Photo (table)</button>
+          <button class="btn ${state.dlEmp ? '' : 'btn-primary'}" data-act="csv">Download CSV (Excel / Sheets)</button>
+        </div>
+      </div>`}
       <div class="card">
-        <h2>Export backup</h2>
-        <p class="muted">Download all employees, salary settings, attendance and payment history as one file. Keep it safe — data is stored only in this browser, so clearing browser data or changing phone/computer will lose it.</p>
-        <button class="btn btn-primary" data-act="export">Download Backup</button>
+        <h2>Full backup</h2>
+        <p class="muted">This file is only for putting your data back into this website, for example on a new phone. It is not for reading or sending. Keep it safe — data is stored only in this browser, so clearing browser data or changing phone/computer will lose it.</p>
+        <button class="btn" data-act="export">Download Backup</button>
       </div>
       <div class="card">
         <h2>Import backup</h2>
@@ -1414,6 +1445,12 @@
         <button class="btn" data-act="import">Choose Backup File</button>
       </div>
     `;
+    if (data.employees.length) {
+      $('#dl-emp', app).addEventListener('change', (e) => { state.dlEmp = e.target.value; render(); $('#dl-emp').focus(); });
+      $('#dl-month', app).addEventListener('change', (e) => { state.dlMonth = e.target.value; });
+      app.querySelector('[data-act="csv"]').addEventListener('click', downloadCsv);
+      app.querySelector('[data-act="photo"]').addEventListener('click', downloadPhoto);
+    }
     app.querySelector('[data-act="export"]').addEventListener('click', exportBackup);
     const file = $('#import-file', app);
     app.querySelector('[data-act="import"]').addEventListener('click', () => file.click());
@@ -1424,17 +1461,208 @@
     });
   }
 
-  function exportBackup() {
-    const blob = new Blob([JSON.stringify({ app: 'attendance', exported_at: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
+  function saveFile(blob, name) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `attendance-backup-${today()}.json`;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportBackup() {
+    saveFile(new Blob([JSON.stringify({ app: 'attendance', exported_at: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' }), `attendance-backup-${today()}.json`);
     toast('Backup downloaded');
+  }
+
+  // ================= download record (CSV / photo) =================
+  const fileName = (name, month, ext) =>
+    `${name.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'employee'}-${monthName(month).replace(' ', '-')}.${ext}`;
+
+  /** Days of the month up to today. */
+  function recordDays(month) {
+    const out = [];
+    for (let d = 1; d <= daysInMonth(month); d++) {
+      const date = `${month}-${pad(d)}`;
+      if (date <= today()) out.push(date);
+    }
+    return out;
+  }
+
+  /** Everything about one employee for one month. Amounts are signed, so the salary column adds up. */
+  function personRecord(emp, month) {
+    const s = getSalary(emp, month);
+    const c = salaryCalc(emp, month);
+    const t = c.t;
+    const formula = `${money(s.monthly)} ÷ ${c.divisor}`;
+    const items = (list, label, sign) =>
+      list.map((r) => ({ label, detail: longDate(r.date) + (r.remarks ? ` · ${r.remarks}` : ''), amount: sign * r.amount }));
+    return {
+      totals: [
+        ['Present', t.present], ['Absent', t.absent], ['Half Day', t.half], ['Leave', t.leave],
+        ['Double Duty', t.dd], ['OT Hours', round2(t.ot)], ['Payable Days', round2(t.payable)],
+      ],
+      salary: [
+        { label: 'Monthly salary', detail: s.monthly > 0 ? '' : 'Not set', amount: s.monthly, info: true },
+        { label: 'Days pay', detail: `${daysText(c.baseDays)} × ${formula}`, amount: c.daysPay },
+        { label: 'Extra duty (Double Duty)', detail: s.extraRate != null ? `${t.dd} × ${money(s.extraRate)}` : `${t.dd} × ${formula}`, amount: c.extraPay },
+        { label: 'Overtime', detail: s.otRate != null ? `${fmt(t.ot)} hrs × ${money(s.otRate)}` : `${fmt(t.ot)} hrs × ${formula} ÷ ${OT_AUTO_HOURS} hrs`, amount: c.otPay },
+        ...items(c.additions, 'Additional payment', 1),
+        ...items(c.advancesList, 'Advance', -1),
+        ...items(c.deductionsList, 'Deduction', -1),
+        { label: 'Final salary', detail: '', amount: c.final, total: true },
+        ...items(c.salaryPayments, 'Salary paid', -1),
+        { label: c.remaining < 0 ? 'Overpaid' : 'Remaining balance', detail: '', amount: c.remaining, total: true },
+      ],
+      days: recordDays(month).map((date) => {
+        const r = getEntry(emp.id, date);
+        return { date, s: r ? r.s : '', status: r ? STATUS[r.s].label : 'Not marked', ot: r ? r.ot : 0 };
+      }),
+    };
+  }
+
+  /** CSV text. The first character lets Excel read ₹ and Hindi names; text that looks like a formula is made harmless. */
+  function csvText(rows) {
+    const cell = (v) => {
+      if (typeof v === 'number') return String(v);
+      let x = String(v ?? '');
+      if (/^\s*[=+\-@]/.test(x)) x = `'${x}`;
+      return /[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+    };
+    return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  function personCsv(emp, month) {
+    const r = personRecord(emp, month);
+    return csvText([
+      ['Employee', emp.name], ...(emp.mobile ? [['Mobile', emp.mobile]] : []), ['Month', monthName(month)], [],
+      ['Attendance total', 'Count'], ...r.totals, [],
+      ['Salary', 'Details', 'Amount (Rs)'], ...r.salary.map((x) => [x.label, x.detail, x.amount]), [],
+      ['Date', 'Attendance', 'OT Hours'], ...r.days.map((d) => [longDate(d.date), d.status, d.ot]),
+    ]);
+  }
+
+  function allCsv(month) {
+    const days = recordDays(month);
+    const head = ['Employee', 'Mobile', 'Monthly Salary', 'Present', 'Absent', 'Half Day', 'Leave', 'Double Duty', 'OT Hours', 'Payable Days',
+      'Extra Earnings', 'Advance Taken', 'Total Deductions', 'Final Salary', 'Already Paid', 'Remaining Balance'];
+    const rows = sortedEmployees().map((e) => {
+      const c = salaryCalc(e, month);
+      const t = c.t;
+      return [e.name, e.mobile, getSalary(e, month).monthly, t.present, t.absent, t.half, t.leave, t.dd, round2(t.ot), round2(t.payable),
+        c.extraEarnings, c.advance, c.deductions, c.final, c.paid, c.remaining,
+        ...days.map((date) => {
+          const r = getEntry(e.id, date);
+          return r ? STATUS[r.s].label + (r.ot ? ` + ${fmt(r.ot)}h OT` : '') : '';
+        })];
+    });
+    const total = head.map((h, i) => (i === 0 ? 'Total' : i === 1 ? '' : round2(rows.reduce((n, r) => n + r[i], 0))));
+    const short = monthName(month).slice(0, 3);
+    return csvText([[...head, ...days.map((d) => `${Number(d.slice(8))} ${short}`)], ...rows, total]);
+  }
+
+  function downloadCsv() {
+    const emp = findEmployee(state.dlEmp);
+    const month = state.dlMonth;
+    const text = emp ? personCsv(emp, month) : allCsv(month);
+    saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), fileName(emp ? emp.name : 'All employees', month, 'csv'));
+    toast('CSV downloaded');
+  }
+
+  /** Draw one employee's record as a picture that opens on any phone. */
+  function recordCanvas(emp, month) {
+    const r = personRecord(emp, month);
+    const W = 1080, M = 36, IN = W - 2 * M;
+    const canvas = document.createElement('canvas');
+    const g = canvas.getContext('2d');
+    const css = getComputedStyle(document.documentElement);
+    const color = (n) => css.getPropertyValue(n).trim();
+    const font = (size, weight = 400) => { g.font = `${weight} ${size}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; };
+    const wrap = (text, width) => {
+      const lines = [''];
+      const add = (piece) => {
+        const next = lines[lines.length - 1] + piece;
+        if (g.measureText(next).width <= width || !lines[lines.length - 1]) lines[lines.length - 1] = next;
+        else lines.push(piece.trimStart());
+      };
+      for (const word of String(text).split(/(?=\s)/)) {
+        if (g.measureText(word).width <= width) add(word);
+        else for (const ch of word) add(ch); // one very long word
+      }
+      return lines;
+    };
+    const draw = (paint) => {
+      const box = (x, y, w, h, fill) => { if (paint) { g.fillStyle = fill; g.fillRect(x, y, w, h); } };
+      const text = (v, x, y, fill, align = 'left') => { if (paint) { g.fillStyle = fill; g.textAlign = align; g.fillText(v, x, y); } };
+      g.textBaseline = 'middle';
+      let y = 0;
+      font(46, 700);
+      const names = wrap(emp.name, IN);
+      const headH = names.length * 56 + 92;
+      box(0, 0, W, headH, color('--blue'));
+      names.forEach((n, i) => text(n, M, 52 + i * 56, '#fff'));
+      font(30);
+      text(`Attendance & Salary · ${monthName(month)}${emp.mobile ? ` · ${emp.mobile}` : ''}`, M, headH - 40, '#fff');
+      y = headH + 24;
+
+      // attendance totals
+      const cw = IN / r.totals.length;
+      r.totals.forEach(([label, n], i) => {
+        box(M + i * cw + 3, y, cw - 6, 104, color('--blue-light'));
+        font(36, 700); text(String(n), M + (i + .5) * cw, y + 38, color('--blue-dark'), 'center');
+        font(20, 600); text(label, M + (i + .5) * cw, y + 80, color('--muted'), 'center');
+      });
+      y += 104 + 30;
+
+      // salary
+      font(30, 700); text('Salary', M, y + 18, color('--blue-dark')); y += 44;
+      for (const x of r.salary) {
+        font(26);
+        const detail = x.detail ? wrap(x.detail, 440) : [];
+        const h = Math.max(52, detail.length * 32 + 20);
+        if (x.total) box(M, y, IN, h, color('--blue-dark'));
+        else box(M, y + h - 2, IN, 2, color('--line'));
+        const ink = x.total ? '#fff' : color('--text');
+        font(27, x.total ? 700 : 600); text(x.label, M + 12, y + h / 2, ink);
+        font(26); detail.forEach((d, i) => text(d, M + 350, y + h / 2 + (i - (detail.length - 1) / 2) * 32, color('--muted')));
+        font(28, 700); text(money(x.amount), W - M - 12, y + h / 2, x.amount < 0 && !x.total ? color('--a') : ink, 'right');
+        y += h;
+      }
+      y += 30;
+
+      // day by day, in two columns
+      font(30, 700); text('Attendance day by day', M, y + 18, color('--blue-dark')); y += 44;
+      const per = Math.ceil(r.days.length / 2);
+      const colW = (IN - 24) / 2;
+      r.days.forEach((d, i) => {
+        const x = M + (i < per ? 0 : colW + 24);
+        const top = y + (i % per) * 46;
+        box(x, top + 1, colW, 44, d.s ? color(`--${d.s.toLowerCase()}-bg`) : '#f8fafc');
+        font(25, 600); text(parseDate(d.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), x + 12, top + 24, color('--text'));
+        font(25, d.s ? 700 : 400); text(d.status, x + 180, top + 24, color(d.s ? `--${d.s.toLowerCase()}` : '--muted'));
+        if (d.ot) { font(24, 600); text(`OT ${fmt(d.ot)}h`, x + colW - 12, top + 24, color('--blue-dark'), 'right'); }
+      });
+      return y + per * 46 + M;
+    };
+    canvas.width = W;
+    canvas.height = Math.ceil(draw(false)); // first pass only measures
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, W, canvas.height);
+    draw(true);
+    return canvas;
+  }
+
+  function downloadPhoto() {
+    const emp = findEmployee(state.dlEmp);
+    const month = state.dlMonth;
+    if (!emp) return;
+    recordCanvas(emp, month).toBlob((blob) => {
+      if (!blob) { toast('Could not make the photo. Please download the CSV.', true); return; }
+      saveFile(blob, fileName(emp.name, month, 'png'));
+      toast('Photo downloaded');
+    }, 'image/png');
   }
 
   function importBackup(file) {

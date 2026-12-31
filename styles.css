@@ -385,3 +385,10 @@ table.calc { width: 100%; border-collapse: collapse; }
   .salary-table th:last-child, .salary-table td:last-child { position: sticky; right: 0; z-index: 1; box-shadow: -8px 0 8px -8px rgba(15, 23, 42, .25); }
   .salary-table tbody td:first-child, .salary-table tbody td:last-child { background: #fff; }
 }
+
+/* ---------- download record ---------- */
+.head-actions, .dl-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.dl-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 14px; margin-top: 12px; }
+.dl-fields .field { min-width: 0; }
+.dl-fields .input { width: 100%; }
+@media (max-width: 760px) { .head-actions .btn, .dl-actions .btn { flex: 1 1 auto; } }
